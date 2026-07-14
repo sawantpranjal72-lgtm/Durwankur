@@ -1,0 +1,38 @@
+spring:
+  cache:
+    type: simple
+  datasource:
+    url: jdbc:h2:mem:durwankur_training_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  mail:
+    host: localhost
+    port: 1025
+
+management:
+  health:
+    mail:
+      enabled: false
+
+app:
+  frontend-url: http://localhost:4200
+  admin-email: admin@durwankurtraining.test
+  cors-origins: http://localhost:4200
+  jwt:
+    secret: durwankur-training-test-secret-key-change-before-production-64chars-long
+    expiration-minutes: 60
+  razorpay:
+    key-id: test
+    key-secret: test-secret
+    webhook-secret: test-webhook-secret
+  payment:
+    mode: DUMMY
+  rate-limit:
+    capacity: 100
+    refill-seconds: 60
+  storage:
+    upload-dir: build/test-uploads

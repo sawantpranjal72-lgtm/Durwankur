@@ -1,0 +1,1020 @@
+import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { CommonModule, DecimalPipe, CurrencyPipe } from '@angular/common';
+import { FormsModule, ReactiveFormsModule, FormBuilder, Validators, FormControl } from '@angular/forms';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MATERIAL_IMPORTS } from '../../../shared/material';
+import { PlatformService } from '../../../core/services/platform.service';
+import { Product, Category, ProductVariant } from '../../../core/models';
+import { MediaUrlPipe } from '../../../core/pipes/media-url.pipe';
+
+type AdminView = 'list' | 'form';
+
+const BADGE_PRESETS = [
+  { label: 'Green — Original',  value: '#16a34a' },
+  { label: 'Blue — Premium',    value: '#2563eb' },
+  { label: 'Amber — Good',      value: '#d97706' },
+  { label: 'Red — Budget',      value: '#dc2626' },
+  { label: 'Purple — Special',  value: '#7c3aed' },
+  { label: 'Slate — Standard',  value: '#475569' },
+  { label: 'Teal — Refurb',     value: '#0891b2' },
+];
+
+const VARIANT_LABELS = ['Original','Good','Budget','Cheap','Premium','Economy','Standard','Refurbished','Used','New'];
+
+@Component({
+  selector: 'app-admin-products',
+  standalone: true,
+  imports: [CommonModule, DecimalPipe, CurrencyPipe, FormsModule, ReactiveFormsModule, MediaUrlPipe, ...MATERIAL_IMPORTS],
+  styles: [`
+    :host { display:block; }
+    /* Stats */
+    .stats-row { display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px; }
+    @media(max-width:768px){.stats-row{grid-template-columns:repeat(2,1fr);}}
+    .stat-card { background:#fff;border:1.5px solid #f1f5f9;border-radius:14px;padding:14px 16px;position:relative;overflow:hidden; }
+    .stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;}
+    .stat-card.blue::before{background:linear-gradient(90deg,#2563eb,#3b82f6);}
+    .stat-card.green::before{background:linear-gradient(90deg,#16a34a,#22c55e);}
+    .stat-card.amber::before{background:linear-gradient(90deg,#d97706,#f59e0b);}
+    .stat-card.red::before{background:linear-gradient(90deg,#dc2626,#ef4444);}
+    .stat-val{font-size:1.7rem;font-weight:900;color:#0f172a;line-height:1;margin-bottom:3px;}
+    .stat-lbl{font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8;}
+    .stat-sub{font-size:.72rem;color:#64748b;margin-top:3px;}
+    /* Layout */
+    .page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:20px;flex-wrap:wrap;}
+    .page-title{margin:0;font-size:1.4rem;font-weight:900;color:#0f172a;}
+    .page-sub{margin:4px 0 0;font-size:.82rem;color:#64748b;}
+    /* Product list */
+    .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;}
+    .prod-card{background:#fff;border:1.5px solid #f1f5f9;border-radius:14px;overflow:hidden;transition:all .2s;cursor:pointer;}
+    .prod-card:hover{border-color:#c7d2fe;box-shadow:0 4px 20px rgba(99,102,241,.1);}
+    .prod-card.inactive{opacity:.55;filter:grayscale(.4);}
+    .prod-img{height:150px;background:#f8fafc;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;}
+    .prod-img img{width:100%;height:100%;object-fit:contain;}
+    .prod-badge{position:absolute;top:7px;right:7px;font-size:.62rem;font-weight:800;padding:2px 7px;border-radius:10px;}
+    .prod-info{padding:12px 14px;}
+    .prod-name{font-weight:700;font-size:.87rem;color:#1e293b;margin:0 0 4px;line-height:1.35;}
+    .prod-meta{font-size:.7rem;color:#94a3b8;margin-bottom:6px;}
+    .prod-price-row{display:flex;align-items:baseline;gap:6px;margin-bottom:8px;}
+    .prod-price{font-size:1rem;font-weight:900;color:#0f172a;}
+    .prod-compare{font-size:.75rem;color:#94a3b8;text-decoration:line-through;}
+    .variant-pills{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:8px;}
+    .v-pill{display:inline-block;padding:2px 7px;border-radius:20px;font-size:.62rem;font-weight:800;color:#fff;}
+    .prod-actions{display:flex;gap:4px;border-top:1px solid #f1f5f9;padding-top:8px;}
+    /* Form layout */
+    .form-layout{display:grid;grid-template-columns:1fr 360px;gap:20px;align-items:start;}
+    @media(max-width:900px){.form-layout{grid-template-columns:1fr;}}
+    .form-panel{background:#fff;border:1.5px solid #f1f5f9;border-radius:16px;overflow:hidden;margin-bottom:16px;}
+    .panel-head{padding:14px 18px;border-bottom:1px solid #f1f5f9;background:#fafbff;display:flex;align-items:center;justify-content:space-between;}
+    .panel-head h3{margin:0;font-size:.88rem;font-weight:800;color:#1e293b;display:flex;align-items:center;gap:7px;}
+    .panel-body{padding:18px;}
+    .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+    .field-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}
+    @media(max-width:600px){.field-row,.field-row-3{grid-template-columns:1fr;}}
+    /* Variants section */
+    .var-table{width:100%;border-collapse:collapse;font-size:.82rem;}
+    .var-table th{padding:8px 10px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8;border-bottom:2px solid #f1f5f9;white-space:nowrap;}
+    .var-table td{padding:8px 10px;border-bottom:1px solid #f8fafc;vertical-align:middle;}
+    .var-table tr:last-child td{border:none;}
+    /* Variant form card */
+    .vf-card{border:1.5px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px;background:#fff;position:relative;}
+    .vf-card.editing{border-color:#6366f1;background:#fafbff;}
+    .vf-header{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
+    .vf-badge-preview{width:16px;height:16px;border-radius:4px;flex-shrink:0;}
+    .vf-label{font-size:.88rem;font-weight:800;color:#1e293b;flex:1;}
+    /* Images */
+    .img-area{border:2px dashed #e2e8f0;border-radius:10px;padding:12px;margin-top:6px;transition:border-color .15s;}
+    .img-area:hover{border-color:#6366f1;}
+    .img-preview-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+    .img-thumb{position:relative;width:72px;height:72px;}
+    .img-thumb img{width:100%;height:100%;object-fit:cover;border-radius:6px;border:1.5px solid #e2e8f0;}
+    .img-thumb .del-btn{position:absolute;top:-5px;right:-5px;width:18px;height:18px;border-radius:50%;background:#dc2626;color:#fff;border:none;cursor:pointer;display:grid;place-items:center;font-size:.7rem;line-height:1;}
+    .img-thumb.primary-img img{border-color:#6366f1;border-width:2px;}
+    .img-thumb .primary-badge{position:absolute;bottom:2px;left:2px;font-size:.5rem;background:#6366f1;color:#fff;padding:1px 3px;border-radius:2px;font-weight:800;}
+    /* Checklist */
+    .check-row{display:flex;align-items:center;gap:6px;font-size:.78rem;padding:4px 0;}
+    /* Modal overlay */
+    .del-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);}
+    .del-panel{background:#fff;border-radius:14px;padding:28px 24px;max-width:380px;width:100%;text-align:center;box-shadow:0 16px 48px rgba(0,0,0,.18);}
+    /* Skeleton */
+    .skel{background:linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 50%,#f1f5f9 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:6px;}
+    @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+    .w-full{width:100%;}
+  `],
+  template: `
+<!-- ═══════════════════════════════════
+     LIST VIEW
+═══════════════════════════════════ -->
+@if (view() === 'list') {
+  <div>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Parts & Products</h1>
+        <p class="page-sub">Manage spare parts with multiple quality variants and pricing</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-ghost btn-sm" (click)="loadAll()">
+          <span class="material-symbols-rounded" style="font-size:.9rem;">refresh</span>
+        </button>
+        <button class="btn btn-outline btn-sm" (click)="manageCategories()">
+          <span class="material-symbols-rounded" style="font-size:.9rem;">category</span> Categories
+        </button>
+        <button class="btn btn-primary btn-sm" (click)="startCreate()">
+          <span class="material-symbols-rounded" style="font-size:.9rem;">add</span> Add Product
+        </button>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card blue">
+        <div class="stat-val">{{ stats().total }}</div>
+        <div class="stat-lbl">Total Products</div>
+        <div class="stat-sub">{{ stats().active }} active</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-val">{{ stats().withVariants }}</div>
+        <div class="stat-lbl">With Variants</div>
+        <div class="stat-sub">{{ stats().totalVariants }} variant options</div>
+      </div>
+      <div class="stat-card amber">
+        <div class="stat-val">{{ stats().lowStock }}</div>
+        <div class="stat-lbl">Low Stock</div>
+        <div class="stat-sub">≤ 5 units</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-val">{{ stats().outOfStock }}</div>
+        <div class="stat-lbl">Out of Stock</div>
+        <div class="stat-sub">Needs restocking</div>
+      </div>
+    </div>
+
+    <!-- Filters -->
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+      <div style="flex:1;min-width:180px;position:relative;">
+        <span class="material-symbols-rounded" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:1rem;color:#94a3b8;">search</span>
+        <input class="input" style="padding-left:36px;" placeholder="Search products, SKU, brand…" [(ngModel)]="searchQ" (input)="applyFilter()">
+      </div>
+      <select class="select" style="width:160px;" [(ngModel)]="filterCat" (change)="applyFilter()">
+        <option value="">All Categories</option>
+        @for (c of categories(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+      </select>
+      <select class="select" style="width:140px;" [(ngModel)]="filterStock" (change)="applyFilter()">
+        <option value="">All Stock</option>
+        <option value="low">Low Stock</option>
+        <option value="out">Out of Stock</option>
+        <option value="in">In Stock</option>
+      </select>
+      <div style="display:flex;gap:4px;border:1.5px solid #e2e8f0;border-radius:8px;padding:2px;">
+        <button class="btn btn-xs" [class]="viewMode==='grid' ? 'btn-dark' : 'btn-ghost'" (click)="viewMode='grid'">
+          <span class="material-symbols-rounded" style="font-size:.85rem;">grid_view</span>
+        </button>
+        <button class="btn btn-xs" [class]="viewMode==='list' ? 'btn-dark' : 'btn-ghost'" (click)="viewMode='list'">
+          <span class="material-symbols-rounded" style="font-size:.85rem;">view_list</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    @if (loading()) {
+      <div class="product-grid">
+        @for (i of [1,2,3,4,5,6]; track i) {
+          <div class="prod-card">
+            <div class="skel" style="height:150px;border-radius:0;"></div>
+            <div style="padding:12px 14px;"><div class="skel" style="height:14px;margin-bottom:8px;"></div><div class="skel" style="height:10px;width:60%;"></div></div>
+          </div>
+        }
+      </div>
+    } @else if (filtered().length === 0) {
+      <div style="text-align:center;padding:60px 20px;background:#f8fafc;border-radius:16px;border:2px dashed #e2e8f0;">
+        <span class="material-symbols-rounded" style="font-size:3rem;color:#cbd5e1;display:block;margin-bottom:12px;">inventory_2</span>
+        <h3 style="margin:0 0 8px;color:#374151;">No products found</h3>
+        <p style="color:#94a3b8;margin:0 0 16px;">Start by adding your first spare part</p>
+        <button class="btn btn-primary" (click)="startCreate()"><span class="material-symbols-rounded" style="font-size:.9rem;">add</span> Add Product</button>
+      </div>
+    } @else if (viewMode === 'grid') {
+      <div class="product-grid">
+        @for (p of filtered(); track p.id) {
+          <div class="prod-card" [class.inactive]="!p.active">
+            <!-- Image -->
+            <div class="prod-img">
+              @if (firstImage(p)) {
+                <img [src]="firstImage(p)! | mediaUrl" [alt]="p.name" loading="lazy">
+              } @else {
+                <span class="material-symbols-rounded" style="font-size:3rem;color:#e2e8f0;">inventory_2</span>
+              }
+              <!-- Badges -->
+              @if (!p.active) { <span class="prod-badge" style="background:#fef2f2;color:#dc2626;">Inactive</span> }
+              @else if (p.stockQuantity === 0) { <span class="prod-badge" style="background:#fef2f2;color:#dc2626;">OOS</span> }
+              @else if (p.stockQuantity <= 5) { <span class="prod-badge" style="background:#fffbeb;color:#d97706;">Low</span> }
+              <!-- Discount -->
+              @if (p.comparePrice && p.comparePrice > p.price) {
+                <div style="position:absolute;top:7px;left:7px;background:#16a34a;color:#fff;font-size:.58rem;font-weight:800;padding:2px 5px;border-radius:8px;">
+                  {{ discountPct(p) }}% OFF
+                </div>
+              }
+            </div>
+            <div class="prod-info">
+              <div class="prod-meta">{{ p.category.name }} @if (p.brand) { · {{ p.brand }} }</div>
+              <h3 class="prod-name">{{ p.name }}</h3>
+
+              <!-- Variant pills -->
+              @if (p.variants && p.variants.length > 0) {
+                <div class="variant-pills">
+                  @for (v of activeVariants(p); track v.id) {
+                    <span class="v-pill" [style.background]="v.badgeColor || '#475569'">{{ v.label }}</span>
+                  }
+                </div>
+              }
+
+              <!-- Price -->
+              <div class="prod-price-row">
+                <span class="prod-price">₹{{ effectivePrice(p) | number:'1.0-0' }}</span>
+                @if (p.comparePrice && p.comparePrice > p.price) {
+                  <span class="prod-compare">₹{{ p.comparePrice | number:'1.0-0' }}</span>
+                }
+              </div>
+
+              <div style="font-size:.68rem;color:#94a3b8;margin-bottom:8px;">
+                Stock: {{ p.stockQuantity }}
+                @if (p.sku) { · SKU: {{ p.sku }} }
+                @if (p.variants && p.variants.length > 0) { · {{ p.variants.length }} options }
+              </div>
+
+              <div class="prod-actions">
+                <button class="btn btn-primary btn-xs" style="flex:1;justify-content:center;" (click)="startEdit(p)">
+                  <span class="material-symbols-rounded" style="font-size:.82rem;">edit</span> Edit
+                </button>
+                <button class="btn btn-outline btn-xs" (click)="quickToggle(p)" [title]="p.active ? 'Deactivate' : 'Activate'">
+                  <span class="material-symbols-rounded" style="font-size:.82rem;">{{ p.active ? 'visibility_off' : 'visibility' }}</span>
+                </button>
+                <button class="btn btn-ghost btn-xs" style="color:#dc2626;" (click)="confirmDelete(p)">
+                  <span class="material-symbols-rounded" style="font-size:.82rem;">delete</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    } @else {
+      <!-- List view -->
+      <div style="background:#fff;border:1.5px solid #f1f5f9;border-radius:14px;overflow:hidden;">
+        <table style="width:100%;border-collapse:collapse;font-size:.82rem;">
+          <thead><tr style="background:#f8fafc;">
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Product</th>
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Category</th>
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Price</th>
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Variants</th>
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Stock</th>
+            <th style="padding:10px 14px;text-align:left;font-size:.65rem;font-weight:800;text-transform:uppercase;color:#94a3b8;border-bottom:1.5px solid #f1f5f9;">Actions</th>
+          </tr></thead>
+          <tbody>
+            @for (p of filtered(); track p.id) {
+              <tr style="border-bottom:1px solid #f8fafc;" [style.opacity]="p.active ? '1' : '.55'">
+                <td style="padding:10px 14px;">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <div style="width:44px;height:44px;background:#f8fafc;border-radius:6px;overflow:hidden;flex-shrink:0;border:1px solid #f1f5f9;display:grid;place-items:center;">
+                      @if (firstImage(p)) { <img [src]="firstImage(p)! | mediaUrl" style="width:100%;height:100%;object-fit:contain;"> }
+                      @else { <span class="material-symbols-rounded" style="font-size:1.2rem;color:#e2e8f0;">inventory_2</span> }
+                    </div>
+                    <div>
+                      <div style="font-weight:700;color:#1e293b;">{{ p.name }}</div>
+                      @if (p.sku) { <div style="font-size:.7rem;color:#94a3b8;">{{ p.sku }}</div> }
+                    </div>
+                  </div>
+                </td>
+                <td style="padding:10px 14px;color:#64748b;">{{ p.category.name }}</td>
+                <td style="padding:10px 14px;font-weight:700;">₹{{ effectivePrice(p) | number:'1.0-0' }}</td>
+                <td style="padding:10px 14px;">
+                  <div style="display:flex;gap:3px;flex-wrap:wrap;">
+                    @for (v of activeVariants(p); track v.id) {
+                      <span class="v-pill" [style.background]="v.badgeColor || '#475569'">{{ v.label }}</span>
+                    }
+                    @if (!p.variants || p.variants.length === 0) { <span style="font-size:.72rem;color:#94a3b8;">—</span> }
+                  </div>
+                </td>
+                <td style="padding:10px 14px;" [style.color]="p.stockQuantity === 0 ? '#dc2626' : p.stockQuantity <= 5 ? '#d97706' : '#16a34a'">
+                  {{ p.stockQuantity }}
+                </td>
+                <td style="padding:10px 14px;">
+                  <div style="display:flex;gap:4px;">
+                    <button class="btn btn-primary btn-xs" (click)="startEdit(p)"><span class="material-symbols-rounded" style="font-size:.82rem;">edit</span> Edit</button>
+                    <button class="btn btn-ghost btn-xs" (click)="quickToggle(p)" [title]="p.active ? 'Deactivate' : 'Activate'">
+                      <span class="material-symbols-rounded" style="font-size:.82rem;">{{ p.active ? 'visibility_off' : 'visibility' }}</span>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+}
+
+<!-- ═══════════════════════════════════
+     CREATE / EDIT FORM
+═══════════════════════════════════ -->
+@if (view() === 'form') {
+  <div>
+    <!-- Back header -->
+    <div class="page-head">
+      <div>
+        <button class="btn btn-ghost btn-sm" style="margin-bottom:8px;" (click)="view.set('list')">
+          <span class="material-symbols-rounded" style="font-size:.9rem;">arrow_back</span> Back to Products
+        </button>
+        <h1 class="page-title">{{ editingProduct() ? 'Edit: ' + editingProduct()!.name : 'Add New Product' }}</h1>
+        <p class="page-sub">{{ editingProduct() ? 'Update product info, variants, and pricing' : 'Fill details below — variants let customers pick Original, Good, Budget etc.' }}</p>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-ghost btn-sm" (click)="view.set('list')">Cancel</button>
+        <button class="btn btn-primary btn-sm" (click)="submitProduct()" [disabled]="saving() || productForm.invalid">
+          @if (saving()) { <mat-spinner diameter="16" style="margin-right:6px;"></mat-spinner> }
+          <span class="material-symbols-rounded" style="font-size:.9rem;">save</span>
+          {{ editingProduct() ? 'Save Changes' : 'Create Product' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="form-layout">
+
+      <!-- Left: Product details -->
+      <div>
+
+        <!-- Basic info -->
+        <div class="form-panel">
+          <div class="panel-head">
+            <h3><span class="material-symbols-rounded" style="color:#6366f1;">info</span> Basic Information</h3>
+          </div>
+          <div class="panel-body">
+            <div class="field-row" style="margin-bottom:12px;">
+              <mat-form-field appearance="outline">
+                <mat-label>Product Name *</mat-label>
+                <input matInput [formControl]="productForm.controls.name" (blur)="autoSlug()">
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Slug (URL) *</mat-label>
+                <input matInput [formControl]="productForm.controls.slug">
+              </mat-form-field>
+            </div>
+            <mat-form-field appearance="outline" class="w-full" style="margin-bottom:12px;">
+              <mat-label>Description *</mat-label>
+              <textarea matInput [formControl]="productForm.controls.description" rows="3"
+                placeholder="Describe the product, compatibility, condition, specs…"></textarea>
+            </mat-form-field>
+            <div class="field-row" style="margin-bottom:12px;">
+              <mat-form-field appearance="outline">
+                <mat-label>Category *</mat-label>
+                <mat-select [formControl]="productForm.controls.categoryId">
+                  @for (c of categories(); track c.id) { <mat-option [value]="c.id">{{ c.name }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Brand</mat-label>
+                <input matInput [formControl]="productForm.controls.brand" placeholder="Samsung, Apple, Xiaomi…">
+              </mat-form-field>
+            </div>
+            <div class="field-row-3" style="margin-bottom:12px;">
+              <mat-form-field appearance="outline">
+                <mat-label>Base Price (₹) *</mat-label>
+                <input matInput type="number" [formControl]="productForm.controls.price" min="0">
+                <mat-hint>Default if no variant selected</mat-hint>
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>MRP / Compare (₹)</mat-label>
+                <input matInput type="number" [formControl]="productForm.controls.comparePrice" min="0">
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Base Stock</mat-label>
+                <input matInput type="number" [formControl]="productForm.controls.stockQuantity" min="0">
+                <mat-hint>Total stock incl. variants</mat-hint>
+              </mat-form-field>
+            </div>
+            <div class="field-row">
+              <mat-form-field appearance="outline">
+                <mat-label>SKU</mat-label>
+                <input matInput [formControl]="productForm.controls.sku" placeholder="PART-001">
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Warranty</mat-label>
+                <input matInput [formControl]="productForm.controls.warrantyLabel" placeholder="3 Months / No Warranty">
+              </mat-form-field>
+            </div>
+            <div style="margin-top:12px;">
+              <mat-slide-toggle [formControl]="productForm.controls.active" color="primary">Active (visible to customers)</mat-slide-toggle>
+            </div>
+          </div>
+        </div>
+
+        <!-- Base product images -->
+        <div class="form-panel">
+          <div class="panel-head">
+            <h3><span class="material-symbols-rounded" style="color:#0891b2;">photo_library</span> Base Product Images</h3>
+            <div style="font-size:.72rem;color:#64748b;">Shown when no variant is selected</div>
+          </div>
+          <div class="panel-body">
+            <p style="font-size:.78rem;color:#64748b;margin:0 0 10px;">Add product images. Users can swipe between them. First image = primary display.</p>
+            <div class="img-area">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <label style="display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1.5px solid #e2e8f0;border-radius:8px;cursor:pointer;font-size:.78rem;background:#f8fafc;position:relative;overflow:hidden;" title="Choose images from your device">
+                  <span class="material-symbols-rounded" style="font-size:1rem;">upload_file</span> Upload from Device
+                  <input type="file" accept="image/*" multiple style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;" (change)="uploadBaseImage($event)">
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1.5px solid #186adc;border-radius:8px;cursor:pointer;font-size:.78rem;background:#eff6ff;color:#186adc;position:relative;overflow:hidden;" title="Opens camera on mobile devices">
+                  <span class="material-symbols-rounded" style="font-size:1rem;">photo_camera</span> Live Camera
+                  <input type="file" accept="image/*" capture="environment" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;" (change)="uploadBaseImage($event)">
+                </label>
+                <input class="input" style="flex:1;min-width:200px;padding:7px 10px;font-size:.8rem;" placeholder="Paste image URL and press Enter"
+                  [(ngModel)]="imageUrlInput" (keydown.enter)="addImageUrl()">
+                <button class="btn btn-outline btn-sm" (click)="addImageUrl()" [disabled]="!imageUrlInput">Add URL</button>
+              </div>
+              <div class="img-preview-row">
+                @for (img of baseImages; track $index; let i = $index) {
+                  <div class="img-thumb" [class.primary-img]="i === 0">
+                    <img [src]="img | mediaUrl" [alt]="'Image ' + (i+1)" onerror="this.src='data:image/svg+xml,<svg/>'">
+                    @if (i === 0) { <span class="primary-badge">PRIMARY</span> }
+                    <button class="del-btn" (click)="removeBaseImage(i)" type="button">×</button>
+                  </div>
+                }
+                @if (baseImages.length === 0) {
+                  <div style="color:#94a3b8;font-size:.78rem;padding:8px;">No images yet. Upload or paste URLs above.</div>
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Variants -->
+        <div class="form-panel">
+          <div class="panel-head">
+            <h3><span class="material-symbols-rounded" style="color:#d97706;">tune</span> Product Variants (Optional)</h3>
+            <button class="btn btn-outline btn-sm" (click)="addNewVariantForm()">
+              <span class="material-symbols-rounded" style="font-size:.9rem;">add</span> Add Variant
+            </button>
+          </div>
+          <div class="panel-body">
+            <div style="background:#eff6ff;border-radius:10px;padding:10px 12px;font-size:.78rem;color:#1d4ed8;margin-bottom:14px;display:flex;align-items:flex-start;gap:6px;">
+              <span class="material-symbols-rounded" style="font-size:1rem;flex-shrink:0;margin-top:1px;">info</span>
+              <span>Variants let you offer the <strong>same product</strong> in different quality tiers (Original, Good, Budget) — each with its <strong>own price, stock, and images</strong>. Customers choose a variant before adding to cart.</span>
+            </div>
+
+            <!-- Quick presets -->
+            <div style="margin-bottom:14px;">
+              <div style="font-size:.7rem;font-weight:800;text-transform:uppercase;color:#94a3b8;margin-bottom:6px;">Quick Add</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                @for (preset of VARIANT_LABELS; track preset) {
+                  <button type="button" style="padding:4px 11px;border:1.5px solid #e2e8f0;border-radius:20px;font-size:.75rem;font-weight:700;background:#fff;cursor:pointer;transition:all .15s;color:#374151;"
+                    (click)="addVariantFromPreset(preset)"
+                    [disabled]="isVariantLabelUsed(preset)">{{ preset }}</button>
+                }
+              </div>
+            </div>
+
+            <!-- Variant form cards -->
+            @for (vf of variantForms; track $index; let vi = $index) {
+              <div class="vf-card" [class.editing]="vf._expanded">
+                <!-- Collapsed header -->
+                <div class="vf-header" style="cursor:pointer;" (click)="vf._expanded = !vf._expanded">
+                  <div class="vf-badge-preview" [style.background]="vf.badgeColor || '#475569'"></div>
+                  <div class="vf-label">{{ vf.label || 'Variant ' + (vi + 1) }}</div>
+                  @if (vf.price) { <div style="font-size:.82rem;font-weight:700;color:#0f172a;">₹{{ vf.price | number:'1.0-0' }}</div> }
+                  @if (vf.stockQuantity >= 0) { <div style="font-size:.72rem;color:#64748b;">Qty: {{ vf.stockQuantity }}</div> }
+                  @if (!vf.active) { <span style="font-size:.62rem;background:#fef2f2;color:#dc2626;padding:2px 5px;border-radius:4px;font-weight:700;">Inactive</span> }
+                  <div style="display:flex;gap:4px;margin-left:auto;">
+                    <button type="button" style="background:none;border:none;cursor:pointer;color:#94a3b8;padding:3px;" (click)="$event.stopPropagation();moveVariant(vi,-1)" [disabled]="vi===0" title="Move up">
+                      <span class="material-symbols-rounded" style="font-size:.9rem;">arrow_upward</span>
+                    </button>
+                    <button type="button" style="background:none;border:none;cursor:pointer;color:#94a3b8;padding:3px;" (click)="$event.stopPropagation();moveVariant(vi,1)" [disabled]="vi===variantForms.length-1" title="Move down">
+                      <span class="material-symbols-rounded" style="font-size:.9rem;">arrow_downward</span>
+                    </button>
+                    <button type="button" style="background:none;border:none;cursor:pointer;color:#ef4444;padding:3px;" (click)="$event.stopPropagation();removeVariantForm(vi)" title="Remove">
+                      <span class="material-symbols-rounded" style="font-size:.9rem;">delete</span>
+                    </button>
+                    <span class="material-symbols-rounded" style="font-size:1rem;color:#94a3b8;transition:transform .2s;" [style.transform]="vf._expanded ? 'rotate(180deg)' : ''">expand_more</span>
+                  </div>
+                </div>
+
+                @if (vf._expanded) {
+                  <div style="border-top:1px solid #f1f5f9;padding-top:12px;margin-top:4px;">
+
+                    <!-- Row 1: Label + Badge Color -->
+                    <div class="field-row" style="margin-bottom:12px;">
+                      <mat-form-field appearance="outline">
+                        <mat-label>Variant Label *</mat-label>
+                        <input matInput [(ngModel)]="vf.label" placeholder="Original, Good, Budget…">
+                      </mat-form-field>
+                      <mat-form-field appearance="outline">
+                        <mat-label>Badge Color</mat-label>
+                        <mat-select [(ngModel)]="vf.badgeColor">
+                          @for (b of BADGE_PRESETS; track b.value) {
+                            <mat-option [value]="b.value">
+                              <span style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;vertical-align:middle;" [style.background]="b.value"></span>{{ b.label }}
+                            </mat-option>
+                          }
+                        </mat-select>
+                      </mat-form-field>
+                    </div>
+
+                    <!-- Row 2: Prices + Stock -->
+                    <div class="field-row-3" style="margin-bottom:12px;">
+                      <mat-form-field appearance="outline">
+                        <mat-label>Selling Price (₹) *</mat-label>
+                        <input matInput type="number" [(ngModel)]="vf.price" min="0">
+                      </mat-form-field>
+                      <mat-form-field appearance="outline">
+                        <mat-label>MRP / Compare (₹)</mat-label>
+                        <input matInput type="number" [(ngModel)]="vf.comparePrice" min="0">
+                        <mat-hint>Strike-through price</mat-hint>
+                      </mat-form-field>
+                      <mat-form-field appearance="outline">
+                        <mat-label>Stock Qty</mat-label>
+                        <input matInput type="number" [(ngModel)]="vf.stockQuantity" min="0">
+                      </mat-form-field>
+                    </div>
+
+                    <!-- Variant images -->
+                    <div style="margin-bottom:10px;">
+                      <div style="font-size:.7rem;font-weight:800;text-transform:uppercase;color:#94a3b8;margin-bottom:6px;">
+                        Variant Images
+                        <span style="font-weight:400;text-transform:none;color:#b0bec5;">(users swipe through all — first = primary)</span>
+                      </div>
+                      <div class="img-area">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+                          <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:1.5px solid #e2e8f0;border-radius:7px;cursor:pointer;font-size:.75rem;background:#f8fafc;position:relative;overflow:hidden;">
+                            <span class="material-symbols-rounded" style="font-size:.9rem;">upload_file</span> Upload
+                            <input type="file" accept="image/*" multiple style="position:absolute;inset:0;opacity:0;cursor:pointer;" (change)="uploadVariantImage($event, vi)">
+                          </label>
+                          <label style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:1.5px solid #e2e8f0;border-radius:7px;cursor:pointer;font-size:.75rem;background:#f8fafc;position:relative;overflow:hidden;">
+                            <span class="material-symbols-rounded" style="font-size:.9rem;">photo_camera</span> Camera
+                            <input type="file" accept="image/*" capture="environment" style="position:absolute;inset:0;opacity:0;cursor:pointer;" (change)="uploadVariantImage($event, vi)">
+                          </label>
+                          <input class="input" style="flex:1;min-width:140px;padding:5px 8px;font-size:.76rem;" placeholder="Paste image URL"
+                            [(ngModel)]="vf._urlInput" (keydown.enter)="addVariantImageUrl(vi)">
+                          <button class="btn btn-ghost btn-sm" (click)="addVariantImageUrl(vi)" [disabled]="!vf._urlInput">Add</button>
+                        </div>
+                        <div class="img-preview-row">
+                          @for (img of vf.images; track $index; let ii = $index) {
+                            <div class="img-thumb" [class.primary-img]="ii === 0">
+                              <img [src]="img | mediaUrl" [alt]="'V' + vi + ' img ' + ii" onerror="this.src='data:image/svg+xml,<svg/>'">
+                              @if (ii === 0) { <span class="primary-badge">PRIMARY</span> }
+                              <button class="del-btn" (click)="removeVariantImage(vi, ii)" type="button">×</button>
+                            </div>
+                          }
+                          @if (vf.images.length === 0) {
+                            <div style="color:#94a3b8;font-size:.75rem;padding:4px;">No images — uses base product images as fallback</div>
+                          }
+                        </div>
+                      </div>
+                    </div>
+
+                    <mat-slide-toggle [(ngModel)]="vf.active" color="primary" style="margin-top:4px;">Active (visible to customers)</mat-slide-toggle>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (variantForms.length === 0) {
+              <div style="text-align:center;padding:24px;background:#f8fafc;border-radius:10px;color:#94a3b8;font-size:.82rem;">
+                No variants yet — customers will see the base price. Add variants for Original / Good / Budget tiers.
+              </div>
+            }
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Right sidebar -->
+      <div style="position:sticky;top:80px;display:flex;flex-direction:column;gap:12px;">
+
+        <!-- Save card -->
+        <div class="form-panel">
+          <div class="panel-head">
+            <h3><span class="material-symbols-rounded" style="color:#16a34a;">publish</span> Save Product</h3>
+          </div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:10px;">
+            <button class="btn btn-primary w-full justify-center" (click)="submitProduct()" [disabled]="saving() || productForm.invalid">
+              @if (saving()) { <mat-spinner diameter="16" style="margin-right:6px;"></mat-spinner> }
+              <span class="material-symbols-rounded" style="font-size:.9rem;">save</span>
+              {{ editingProduct() ? 'Save Changes' : 'Create Product' }}
+            </button>
+            <button class="btn btn-ghost w-full justify-center" (click)="view.set('list')">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Readiness checklist -->
+        <div class="form-panel">
+          <div class="panel-head">
+            <h3><span class="material-symbols-rounded" style="color:#0891b2;">checklist</span> Readiness</h3>
+          </div>
+          <div class="panel-body">
+            @for (ch of readiness(); track ch.label) {
+              <div class="check-row">
+                <span class="material-symbols-rounded" style="font-size:.95rem;" [style.color]="ch.ok ? '#16a34a' : '#e2e8f0'">
+                  {{ ch.ok ? 'check_circle' : 'radio_button_unchecked' }}
+                </span>
+                <span [style.color]="ch.ok ? '#374151' : '#94a3b8'" style="font-size:.78rem;">{{ ch.label }}</span>
+              </div>
+            }
+          </div>
+        </div>
+
+        <!-- Variant pricing preview -->
+        @if (variantForms.length > 0) {
+          <div class="form-panel">
+            <div class="panel-head">
+              <h3><span class="material-symbols-rounded" style="color:#d97706;">sell</span> Price Preview</h3>
+            </div>
+            <div class="panel-body">
+              <div style="font-size:.72rem;color:#64748b;margin-bottom:8px;">How customers see pricing on product page:</div>
+              @for (vf of variantForms; track $index) {
+                @if (vf.active && vf.label) {
+                  <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 8px;background:#f8fafc;border-radius:7px;margin-bottom:4px;">
+                    <span class="v-pill" [style.background]="vf.badgeColor || '#475569'" style="font-size:.7rem;">{{ vf.label }}</span>
+                    <div style="text-align:right;">
+                      <span style="font-weight:800;color:#0f172a;">₹{{ vf.price | number:'1.0-0' }}</span>
+                      @if (vf.comparePrice && vf.comparePrice > vf.price) {
+                        <span style="font-size:.7rem;color:#94a3b8;text-decoration:line-through;margin-left:5px;">₹{{ vf.comparePrice | number:'1.0-0' }}</span>
+                        <span style="font-size:.65rem;background:#dcfce7;color:#16a34a;padding:1px 4px;border-radius:3px;margin-left:3px;font-weight:700;">
+                          {{ (((vf.comparePrice - vf.price)/vf.comparePrice)*100).toFixed(0) }}% OFF
+                        </span>
+                      }
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ── Categories Modal ─────────────────────────── -->
+@if (catModalOpen()) {
+  <div style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);">
+    <div style="background:#fff;border-radius:18px;width:100%;max-width:480px;max-height:80vh;overflow-y:auto;box-shadow:0 24px 64px rgba(0,0,0,.2);">
+      <div style="padding:16px 20px;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#fff;">
+        <h3 style="margin:0;font-size:.9rem;font-weight:800;">Manage Categories</h3>
+        <button mat-icon-button (click)="catModalOpen.set(false)"><mat-icon>close</mat-icon></button>
+      </div>
+      <div style="padding:18px;">
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+          <mat-form-field appearance="outline" class="w-full">
+            <mat-label>Category Name *</mat-label>
+            <input matInput [formControl]="catNameCtrl" placeholder="e.g. LCD Screens">
+          </mat-form-field>
+          <button class="btn btn-primary btn-sm" (click)="saveCategory()" [disabled]="!catNameCtrl.value?.trim() || catSaving()">
+            @if (catSaving()) { <mat-spinner diameter="16" style="margin-right:6px;"></mat-spinner> }
+            Add Category
+          </button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          @for (c of categories(); track c.id) {
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-radius:8px;font-size:.82rem;">
+              <span style="font-weight:600;">{{ c.name }}</span>
+              <span style="font-size:.68rem;color:#94a3b8;">{{ c.slug }}</span>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ── Delete confirm ───────────────────────────── -->
+@if (deleteTarget()) {
+  <div class="del-overlay" (click)="deleteTarget.set(null)">
+    <div class="del-panel" (click)="$event.stopPropagation()">
+      <span class="material-symbols-rounded" style="font-size:2.5rem;color:#dc2626;display:block;margin-bottom:10px;">warning</span>
+      <h3 style="margin:0 0 8px;font-size:.9rem;font-weight:800;">Deactivate "{{ deleteTarget()!.name }}"?</h3>
+      <p style="font-size:.8rem;color:#64748b;margin:0 0 18px;">Product will be hidden from customers. Can be reactivated anytime.</p>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button mat-stroked-button (click)="deleteTarget.set(null)">Cancel</button>
+        <button mat-raised-button color="warn" (click)="doDelete()" [disabled]="saving()">
+          @if (saving()) { <mat-spinner diameter="16" style="margin-right:6px;"></mat-spinner> }
+          Deactivate
+        </button>
+      </div>
+    </div>
+  </div>
+}
+  `
+})
+export class AdminProductsComponent implements OnInit {
+  private svc   = inject(PlatformService);
+  private fb    = inject(FormBuilder);
+  private snack = inject(MatSnackBar);
+
+  readonly BADGE_PRESETS  = BADGE_PRESETS;
+  readonly VARIANT_LABELS = VARIANT_LABELS;
+
+  // ── State ───────────────────────────────────────────────────
+  readonly view          = signal<AdminView>('list');
+  readonly products      = signal<Product[]>([]);
+  readonly filtered      = signal<Product[]>([]);
+  readonly categories    = signal<Category[]>([]);
+  readonly loading       = signal(false);
+  readonly saving        = signal(false);
+  readonly catSaving     = signal(false);
+  readonly catModalOpen  = signal(false);
+  readonly editingProduct= signal<Product | null>(null);
+  readonly deleteTarget  = signal<Product | null>(null);
+
+  searchQ = ''; filterCat = ''; filterStock = '';
+  viewMode: 'grid' | 'list' = 'grid';
+  imageUrlInput = '';
+
+  // Base images list
+  baseImages: string[] = [];
+
+  // Variant forms
+  variantForms: Array<{
+    id?: string; label: string; badgeColor: string; price: number;
+    comparePrice: number; stockQuantity: number; sortOrder: number;
+    active: boolean; images: string[]; _expanded: boolean; _urlInput: string;
+  }> = [];
+
+  readonly catNameCtrl = new FormControl('');
+
+  // ── Product form ────────────────────────────────────────────
+  readonly productForm = this.fb.group({
+    name:          ['', Validators.required],
+    slug:          ['', Validators.required],
+    description:   ['', Validators.required],
+    categoryId:    ['', Validators.required],
+    price:         [0,  [Validators.required, Validators.min(0)]],
+    comparePrice:  [0],
+    stockQuantity: [0,  Validators.min(0)],
+    sku:           [''],
+    brand:         [''],
+    warrantyLabel: [''],
+    active:        [true],
+  });
+
+  isVariantLabelUsed(label: string): boolean {
+    return this.variantForms.some(v => v.label === label);
+  }
+
+  // ── Computed ────────────────────────────────────────────────
+  readonly stats = computed(() => {
+    const list = this.products();
+    const allVariants = list.flatMap(p => p.variants || []);
+    return {
+      total:        list.length,
+      active:       list.filter(p => p.active).length,
+      withVariants: list.filter(p => (p.variants || []).length > 0).length,
+      totalVariants:allVariants.length,
+      lowStock:     list.filter(p => p.stockQuantity > 0 && p.stockQuantity <= 5).length,
+      outOfStock:   list.filter(p => p.stockQuantity === 0).length,
+    };
+  });
+
+  readonly readiness = computed(() => {
+    const f = this.productForm.getRawValue();
+    return [
+      { label: 'Product name set',        ok: !!f.name },
+      { label: 'Slug defined',            ok: !!f.slug },
+      { label: 'Description written',     ok: !!f.description },
+      { label: 'Category assigned',       ok: !!f.categoryId },
+      { label: 'Price set',               ok: (f.price ?? 0) > 0 },
+      { label: 'Base images added',       ok: this.baseImages.length > 0 },
+      { label: 'Stock quantity set',      ok: (f.stockQuantity ?? 0) > 0 },
+    ];
+  });
+
+  // ── Init ────────────────────────────────────────────────────
+  ngOnInit() { this.loadAll(); }
+
+  loadAll() {
+    this.loading.set(true);
+    this.svc.categories().subscribe(cats => this.categories.set(cats));
+    this.svc.adminProducts({ size: 200 }).subscribe({
+      next: p => { this.products.set(p.content); this.filtered.set(p.content); this.loading.set(false); },
+      error: () => this.loading.set(false),
+    });
+  }
+
+  applyFilter() {
+    let list = [...this.products()];
+    if (this.searchQ) {
+      const q = this.searchQ.toLowerCase();
+      list = list.filter(p => p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || p.brand?.toLowerCase().includes(q));
+    }
+    if (this.filterCat) list = list.filter(p => p.category.id === this.filterCat);
+    if (this.filterStock === 'low') list = list.filter(p => p.stockQuantity > 0 && p.stockQuantity <= 5);
+    if (this.filterStock === 'out') list = list.filter(p => p.stockQuantity === 0);
+    if (this.filterStock === 'in')  list = list.filter(p => p.stockQuantity > 0);
+    this.filtered.set(list);
+  }
+
+  // ── CRUD ────────────────────────────────────────────────────
+  startCreate() {
+    this.editingProduct.set(null);
+    this.productForm.reset({ name:'', slug:'', description:'', categoryId:'', price:0, comparePrice:0, stockQuantity:0, sku:'', brand:'', warrantyLabel:'', active:true });
+    this.baseImages = [];
+    this.variantForms = [];
+    this.imageUrlInput = '';
+    this.view.set('form');
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  startEdit(p: Product) {
+    this.editingProduct.set(p);
+    this.productForm.patchValue({
+      name: p.name, slug: p.slug, description: p.description,
+      categoryId: p.category.id, price: p.price, comparePrice: p.comparePrice || 0,
+      stockQuantity: p.stockQuantity, sku: p.sku || '', brand: p.brand || '',
+      warrantyLabel: p.warrantyLabel || '', active: p.active,
+    });
+    this.baseImages = [...(p.imageUrls || [])];
+    this.variantForms = (p.variants || []).map(v => ({
+      id: v.id, label: v.label, badgeColor: v.badgeColor || '#475569',
+      price: v.price, comparePrice: v.comparePrice || 0,
+      stockQuantity: v.stockQuantity, sortOrder: v.sortOrder,
+      active: v.active, images: [...(v.images || [])],
+      _expanded: false, _urlInput: '',
+    }));
+    this.imageUrlInput = '';
+    this.view.set('form');
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  autoSlug() {
+    if (!this.productForm.get('slug')?.value) {
+      const slug = (this.productForm.get('name')?.value || '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      this.productForm.patchValue({ slug });
+    }
+  }
+
+  submitProduct() {
+    if (this.productForm.invalid) { this.snack.open('Fill required fields', 'Dismiss', { duration:3000 }); return; }
+    const f = this.productForm.getRawValue();
+    const variants = this.variantForms.map((vf, i) => ({
+      label: vf.label, badgeColor: vf.badgeColor,
+      price: vf.price, comparePrice: vf.comparePrice > 0 ? vf.comparePrice : null,
+      stockQuantity: vf.stockQuantity, sortOrder: i + 1,
+      active: vf.active, images: vf.images,
+    }));
+    const body: Record<string, unknown> = {
+      name: f.name, slug: f.slug, description: f.description,
+      categoryId: f.categoryId, price: f.price,
+      comparePrice: (f.comparePrice ?? 0) > 0 ? f.comparePrice : null,
+      stockQuantity: f.stockQuantity, sku: f.sku || null,
+      brand: f.brand || null, warrantyLabel: f.warrantyLabel || null,
+      active: f.active, imageUrls: this.baseImages, variants,
+    };
+    this.saving.set(true);
+    const req = this.editingProduct()
+      ? this.svc.updateProduct(this.editingProduct()!.id, body)
+      : this.svc.createProduct(body);
+    req.subscribe({
+      next: saved => {
+        this.products.update(list => this.editingProduct()
+          ? list.map(x => x.id === saved.id ? saved : x)
+          : [saved, ...list]);
+        this.applyFilter();
+        this.saving.set(false);
+        this.snack.open(`"${saved.name}" ${this.editingProduct() ? 'updated' : 'created'}!`, 'OK', { duration: 3000 });
+        this.view.set('list');
+      },
+      error: e => { this.saving.set(false); this.snack.open(e?.error?.message || 'Save failed', 'Dismiss', { duration: 4000 }); },
+    });
+  }
+
+  quickToggle(p: Product) {
+    const body = { ...p, categoryId: p.category.id, imageUrls: p.imageUrls, active: !p.active, comparePrice: p.comparePrice || null };
+    this.svc.updateProduct(p.id, body as Record<string, unknown>).subscribe({
+      next: updated => {
+        this.products.update(list => list.map(x => x.id === updated.id ? updated : x));
+        this.applyFilter();
+        this.snack.open(`"${p.name}" ${updated.active ? 'activated' : 'deactivated'}`, 'OK', { duration: 2000 });
+      },
+      error: () => this.snack.open('Error toggling', 'Dismiss', { duration: 3000 }),
+    });
+  }
+
+  confirmDelete(p: Product) { this.deleteTarget.set(p); }
+  doDelete() {
+    const p = this.deleteTarget();
+    if (!p) return;
+    this.saving.set(true);
+    this.svc.deleteProduct(p.id).subscribe({
+      next: () => {
+        this.products.update(list => list.map(x => x.id === p.id ? { ...x, active: false } : x));
+        this.applyFilter();
+        this.deleteTarget.set(null);
+        this.saving.set(false);
+        this.snack.open(`"${p.name}" deactivated`, 'OK', { duration: 2500 });
+      },
+      error: () => { this.saving.set(false); this.snack.open('Error', 'Dismiss', { duration: 3000 }); },
+    });
+  }
+
+  // ── Images ─────────────────────────────────────────────────
+  addImageUrl() {
+    const url = this.imageUrlInput.trim();
+    if (url) { this.baseImages.push(url); this.imageUrlInput = ''; }
+  }
+  removeBaseImage(i: number) { this.baseImages.splice(i, 1); }
+  uploadBaseImage(event: Event) {
+    const files = (event.target as HTMLInputElement).files;
+    if (!files) return;
+    Array.from(files).forEach(file => {
+      this.svc.uploadFile('product', file).subscribe({
+        next: r => { this.baseImages.push(r.url); this.snack.open('Uploaded!', '', { duration: 1500 }); },
+        error: () => this.snack.open('Upload failed', 'Dismiss', { duration: 3000 }),
+      });
+    });
+    (event.target as HTMLInputElement).value = '';
+  }
+
+  // ── Variants ────────────────────────────────────────────────
+  addNewVariantForm() {
+    this.variantForms.push({
+      label: '', badgeColor: '#475569', price: this.productForm.get('price')?.value || 0,
+      comparePrice: 0, stockQuantity: 0, sortOrder: this.variantForms.length + 1,
+      active: true, images: [], _expanded: true, _urlInput: '',
+    });
+  }
+
+  addVariantFromPreset(label: string) {
+    const colors: Record<string, string> = {
+      'Original': '#16a34a', 'Premium': '#2563eb', 'Good': '#d97706',
+      'Budget': '#dc2626', 'Cheap': '#dc2626', 'Economy': '#7c3aed',
+      'Standard': '#475569', 'Refurbished': '#0891b2', 'Used': '#64748b', 'New': '#16a34a',
+    };
+    this.variantForms.push({
+      label, badgeColor: colors[label] || '#475569',
+      price: this.productForm.get('price')?.value || 0,
+      comparePrice: 0, stockQuantity: 0, sortOrder: this.variantForms.length + 1,
+      active: true, images: [], _expanded: true, _urlInput: '',
+    });
+  }
+
+  removeVariantForm(i: number) { this.variantForms.splice(i, 1); }
+
+  moveVariant(i: number, dir: number) {
+    const j = i + dir;
+    if (j < 0 || j >= this.variantForms.length) return;
+    [this.variantForms[i], this.variantForms[j]] = [this.variantForms[j], this.variantForms[i]];
+  }
+
+  uploadVariantImage(event: Event, vi: number) {
+    const files = (event.target as HTMLInputElement).files;
+    if (!files) return;
+    Array.from(files).forEach(file => {
+      this.svc.uploadFile('product', file).subscribe({
+        next: r => { this.variantForms[vi].images.push(r.url); this.snack.open('Uploaded!', '', { duration: 1500 }); },
+        error: () => this.snack.open('Upload failed', 'Dismiss', { duration: 3000 }),
+      });
+    });
+    (event.target as HTMLInputElement).value = '';
+  }
+
+  addVariantImageUrl(vi: number) {
+    const url = this.variantForms[vi]._urlInput.trim();
+    if (url) { this.variantForms[vi].images.push(url); this.variantForms[vi]._urlInput = ''; }
+  }
+
+  removeVariantImage(vi: number, ii: number) { this.variantForms[vi].images.splice(ii, 1); }
+
+  // ── Categories ──────────────────────────────────────────────
+  manageCategories() { this.catModalOpen.set(true); }
+
+  saveCategory() {
+    const name = this.catNameCtrl.value?.trim();
+    if (!name) return;
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    this.catSaving.set(true);
+    this.svc.saveCategory({ name, slug, description: '', active: true } as Record<string, unknown>).subscribe({
+      next: cat => {
+        this.categories.update(list => [...list, cat as unknown as Category]);
+        this.catNameCtrl.reset();
+        this.catSaving.set(false);
+        this.snack.open(`Category "${(cat as any).name}" added!`, 'OK', { duration: 2000 });
+      },
+      error: () => { this.catSaving.set(false); this.snack.open('Error saving category', 'Dismiss', { duration: 3000 }); },
+    });
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────
+  activeVariants(p: Product): ProductVariant[] {
+    return (p.variants || []).filter(v => v.active).sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  firstImage(p: Product): string | null {
+    return (p.imageUrls || []).find(Boolean) || null;
+  }
+
+  effectivePrice(p: Product): number {
+    const v = this.activeVariants(p)[0];
+    return v ? v.price : p.price;
+  }
+
+  discountPct(p: Product): number {
+    if (!p.comparePrice || p.comparePrice <= p.price) return 0;
+    return Math.round(((p.comparePrice - p.price) / p.comparePrice) * 100);
+  }
+}

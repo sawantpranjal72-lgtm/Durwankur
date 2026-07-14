@@ -1,0 +1,17 @@
+{
+  "name": "Durwankur Mobile Training Center",
+  "short_name": "Durwankur Training",
+  "description": "Mobile repair training, repair support, and parts guidance platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#186adc",
+  "orientation": "portrait-primary",
+  "icons": [
+    { "src": "assets/durwankur-logo.jpg", "sizes": "1024x683", "type": "image/jpeg", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Book Repair", "url": "/repairs" },
+    { "name": "Browse Parts", "url": "/products" }
+  ]
+}

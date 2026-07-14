@@ -1,0 +1,30 @@
+# Example Caddyfile for automatic HTTPS (Let's Encrypt) in front of this app.
+# Caddy handles TLS certificates automatically - no manual cert management needed.
+#
+# Usage:
+#   1. Point your domain's DNS A record at this server's public IP.
+#   2. Replace yourdomain.com below with your real domain.
+#   3. Run Caddy on the host (or as an extra docker-compose service) with
+#      ports 80 and 443 published, and point it at the frontend container's
+#      internal port 80 (the "frontend" service in docker-compose.yml).
+#   4. Remove the "ports: 80:80" mapping from the frontend service in
+#      docker-compose.yml so only Caddy is internet-facing.
+
+yourdomain.com {
+    reverse_proxy frontend:80
+
+    encode gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+}
+
+# If you'd rather terminate TLS with your own certs / a different proxy
+# (Nginx + certbot, AWS ALB, Cloudflare, etc.), that works too - the only
+# requirement is that whatever terminates TLS forwards to the "frontend"
+# container on port 80, and sets the X-Forwarded-Proto header so the
+# backend's HSTS header behaves correctly.

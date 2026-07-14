@@ -1,0 +1,478 @@
+import { CommonModule } from '@angular/common';
+import { Component, inject, signal, OnInit, OnDestroy } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators, FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { AuthService } from '../../core/services/auth.service';
+import { MATERIAL_IMPORTS } from '../../shared/material';
+
+@Component({
+  selector: 'app-login',
+  standalone: true,
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, RouterLink, ...MATERIAL_IMPORTS],
+  styles: [`
+    :host { display:block; }
+    .auth-page { min-height:100dvh; display:grid; grid-template-columns:1fr 1fr; }
+    @media(max-width:768px){ .auth-page{ grid-template-columns:1fr; } .auth-left{ display:none !important; } }
+
+    /* Left branding panel */
+    .auth-left {
+      background: linear-gradient(145deg,#0a1628 0%,#0d2045 50%,#0f3060 100%);
+      padding: 48px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    .auth-left::before {
+      content: '';
+      position: absolute;
+      top: -80px; right: -80px;
+      width: 400px; height: 400px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(24,106,220,.2) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .auth-left::after {
+      content: '';
+      position: absolute;
+      bottom: -60px; left: -60px;
+      width: 280px; height: 280px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(124,58,237,.15) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .brand-tagline {
+      font-family: 'Syne', sans-serif;
+      font-size: 2.6rem;
+      font-weight: 900;
+      color: #fff;
+      line-height: 1.1;
+      margin: 28px 0 16px;
+    }
+    .brand-tagline span {
+      background: linear-gradient(90deg,#60a5fa,#a78bfa);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .feature-card {
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      backdrop-filter: blur(8px);
+      transition: background .2s ease;
+    }
+    .feature-card:hover { background: rgba(255,255,255,.1); }
+    .feature-icon {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: rgba(37,99,235,.3);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* Right form panel */
+    .auth-right {
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 20px;
+      overflow-y: auto;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: #fff;
+      border-radius: 24px;
+      padding: 36px 32px;
+      box-shadow: 0 4px 6px rgba(0,0,0,.04), 0 20px 48px rgba(0,0,0,.08);
+      border: 1px solid #e2e8f0;
+    }
+    .auth-title { font-family:'Syne',sans-serif; font-size:1.6rem; font-weight:800; color:#0f172a; margin-bottom:4px; }
+    .auth-sub { font-size:.85rem; color:#64748b; margin-bottom:24px; }
+
+    /* Method tabs */
+    .method-tabs { display:flex; gap:0; background:#f1f5f9; border-radius:10px; padding:3px; margin-bottom:22px; }
+    .method-tab {
+      flex: 1; padding: 9px 0; border: none; background: transparent;
+      border-radius: 8px; font-size: .82rem; font-weight: 600; cursor: pointer;
+      color: #64748b; transition: all .2s ease; display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .method-tab.active { background: #fff; color: #186adc; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+
+    /* Form fields */
+    .field { display:flex; flex-direction:column; gap:5px; margin-bottom:14px; }
+    .field-label { font-size:.8rem; font-weight:700; color:#374151; }
+    .field-row { display:flex; justify-content:space-between; align-items:center; }
+    .input-wrap { position:relative; }
+    .input-icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#9ca3af; pointer-events:none; font-size:1.1rem; }
+    .field-input {
+      width:100%; border: 1.5px solid #e2e8f0; border-radius:10px; padding: 11px 14px 11px 40px;
+      font-size:.9rem; color:#0f172a; background:#fff; outline:none; font-family:inherit;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .field-input:focus { border-color:#186adc; box-shadow:0 0 0 3px rgba(24,106,220,.1); }
+    .field-input.err { border-color:#dc2626; box-shadow:0 0 0 3px rgba(220,38,38,.07); }
+    .field-input.ok  { border-color:#16a34a; }
+    .eye-btn { position:absolute; right:12px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; color:#9ca3af; display:flex; padding:2px; }
+    .eye-btn:hover { color:#374151; }
+    .field-err { font-size:.72rem; color:#dc2626; font-weight:600; display:flex; align-items:center; gap:3px; margin-top:2px; }
+    .forgot-link { font-size:.75rem; font-weight:700; color:#186adc; text-decoration:none; }
+    .forgot-link:hover { text-decoration:underline; }
+    .remember-row { display:flex; align-items:center; gap:8px; font-size:.82rem; color:#4b5563; cursor:pointer; margin-bottom:16px; }
+    .remember-row input { width:15px; height:15px; accent-color:#186adc; cursor:pointer; }
+
+    /* OTP input */
+    .otp-input {
+      font-size:2rem; letter-spacing:.6em; text-align:center; font-weight:900; font-family:'Syne',monospace;
+      width:100%; border:2px solid #e2e8f0; border-radius:14px; padding:16px 12px; outline:none;
+      background:#fff; color:#0f172a; transition: border-color .15s, box-shadow .15s;
+    }
+    .otp-input:focus { border-color:#186adc; box-shadow:0 0 0 4px rgba(24,106,220,.1); }
+    .otp-input.filled { border-color:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.1); }
+
+    /* Submit button */
+    .submit-btn {
+      width:100%; padding:13px; border-radius:12px; border:none; cursor:pointer; font-size:.95rem; font-weight:700;
+      font-family:inherit; display:flex; align-items:center; justify-content:center; gap:8px;
+      background: linear-gradient(135deg,#186adc,#1a7de8); color:#fff;
+      box-shadow: 0 4px 14px rgba(24,106,220,.3); transition: all .2s ease; margin-bottom:16px;
+    }
+    .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 6px 20px rgba(24,106,220,.4); }
+    .submit-btn:active:not(:disabled) { transform:scale(.98); }
+    .submit-btn:disabled { opacity:.6; cursor:not-allowed; transform:none; }
+
+    /* Info/error banners */
+    .info-banner { background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px 14px; font-size:.82rem; color:#1d4ed8; display:flex; gap:8px; margin-bottom:14px; }
+    .err-banner  { background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:12px 14px; font-size:.82rem; color:#dc2626; display:flex; gap:8px; margin-bottom:14px; }
+    .success-banner { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:14px 16px; font-size:.9rem; color:#166534; text-align:center; margin-bottom:14px; }
+
+    /* Countdown */
+    .countdown { font-size:.78rem; display:flex; align-items:center; gap:4px; }
+    .countdown.urgent { color:#dc2626; font-weight:700; }
+
+    /* Trust bar */
+    .trust-bar { display:flex; align-items:center; justify-content:center; gap:6px; font-size:.7rem; color:#94a3b8; margin-top:18px; }
+    .trust-sep { color:#cbd5e1; }
+
+    /* Spinner */
+    .spinner { width:18px; height:18px; border:2px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:spin .7s linear infinite; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
+    .fade-up { animation:fadeUp .25s ease; }
+  `],
+  template: `
+<div class="auth-page">
+  <!-- LEFT: Branding -->
+  <div class="auth-left">
+    <div style="position:relative;z-index:1;">
+      <a routerLink="/" style="display:block;">
+        <img src="assets/durwankur-logo.jpg" alt="Durwankur" style="max-height:52px;border-radius:10px;">
+      </a>
+      <p class="brand-tagline">
+        Repair smarter.<br><span>Train better.</span>
+      </p>
+      <p style="color:rgba(255,255,255,.5);font-size:.9rem;line-height:1.75;max-width:340px;margin-bottom:32px;">
+        Book expert repairs, join certified courses, and shop genuine spare parts — all in one place.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        @for (f of features; track f.title) {
+          <div class="feature-card">
+            <div class="feature-icon">
+              <span class="i xs" style="color:#93c5fd;">{{ f.icon }}</span>
+            </div>
+            <div>
+              <div style="font-weight:700;font-size:.85rem;color:#fff;">{{ f.title }}</div>
+              <div style="font-size:.72rem;color:rgba(255,255,255,.4);">{{ f.sub }}</div>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+    <div style="position:relative;z-index:1;font-size:.72rem;color:rgba(255,255,255,.25);margin-top:24px;">
+      © {{ year }} Durwankur Mobile Training Center, Pune
+    </div>
+  </div>
+
+  <!-- RIGHT: Form -->
+  <div class="auth-right">
+    <div class="auth-card">
+      <!-- Mobile logo -->
+      <div style="display:none;" class="mb-4 text-center">
+        <img src="assets/durwankur-logo.jpg" alt="" style="max-height:44px;border-radius:8px;">
+      </div>
+
+      <h1 class="auth-title">Welcome back 👋</h1>
+      <p class="auth-sub">Sign in to your Durwankur account</p>
+
+      <!-- Method tabs -->
+      <div class="method-tabs">
+        <button class="method-tab" [class.active]="method==='password'" (click)="setMethod('password')" type="button">
+          <span class="i xs">lock</span> Password
+        </button>
+        <button class="method-tab" [class.active]="method==='otp'" (click)="setMethod('otp')" type="button">
+          <span class="i xs">smartphone</span> OTP Login
+        </button>
+      </div>
+
+      <!-- ── PASSWORD LOGIN ── -->
+      @if (method === 'password' && !showOtpVerify()) {
+        <div class="fade-up">
+          <div class="field">
+            <div class="field-label">Email address</div>
+            <div class="input-wrap">
+              <span class="i input-icon" style="font-size:1rem;">mail</span>
+              <input class="field-input" [class.err]="form.controls.email.invalid && form.controls.email.touched"
+                type="email" [formControl]="form.controls.email" placeholder="you@example.com" autocomplete="email">
+            </div>
+            @if (form.controls.email.invalid && form.controls.email.touched) {
+              <div class="field-err"><span class="i xs">error</span> Enter a valid email</div>
+            }
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <span class="field-label">Password</span>
+              <a routerLink="/forgot-password" class="forgot-link">Forgot password?</a>
+            </div>
+            <div class="input-wrap">
+              <span class="i input-icon" style="font-size:1rem;">lock</span>
+              <input class="field-input" [class.err]="form.controls.password.invalid && form.controls.password.touched"
+                [type]="showPwd() ? 'text' : 'password'" [formControl]="form.controls.password"
+                placeholder="Your password" autocomplete="current-password" style="padding-right:42px;">
+              <button type="button" class="eye-btn" (click)="showPwd.set(!showPwd())">
+                <span class="i xs">{{ showPwd() ? 'visibility_off' : 'visibility' }}</span>
+              </button>
+            </div>
+            @if (form.controls.password.invalid && form.controls.password.touched) {
+              <div class="field-err"><span class="i xs">error</span> Password required</div>
+            }
+          </div>
+
+          <label class="remember-row">
+            <input type="checkbox" [(ngModel)]="rememberMe" [ngModelOptions]="{standalone:true}">
+            Keep me signed in for 30 days
+          </label>
+
+          @if (errMsg()) {
+            <div class="err-banner"><span class="i xs" style="flex-shrink:0;margin-top:1px;">error</span>{{ errMsg() }}</div>
+          }
+
+          <button class="submit-btn" type="button" (click)="login()" [disabled]="busy()">
+            @if (busy()) { <div class="spinner"></div> Signing in… }
+            @else { <span class="i sm">login</span> Sign In }
+          </button>
+
+          <div style="text-align:center;margin-bottom:4px;">
+            <span style="font-size:.8rem;color:#94a3b8;">or</span>
+          </div>
+          <button type="button" class="submit-btn" style="background:linear-gradient(135deg,#059669,#047857);box-shadow:0 4px 14px rgba(5,150,105,.3);" (click)="startOtp()">
+            <span class="i sm">sms</span> Sign in with OTP instead
+          </button>
+        </div>
+      }
+
+      <!-- ── OTP EMAIL REQUEST ── -->
+      @if (method === 'otp' && !showOtpVerify()) {
+        <div class="fade-up">
+          <div class="info-banner">
+            <span class="i xs" style="flex-shrink:0;margin-top:1px;">info</span>
+            Enter your email. We'll send a one-time password — no password needed!
+          </div>
+          <div class="field">
+            <div class="field-label">Email address</div>
+            <div class="input-wrap">
+              <span class="i input-icon" style="font-size:1rem;">mail</span>
+              <input class="field-input" type="email" [(ngModel)]="otpEmail" placeholder="you@example.com" (keydown.enter)="requestOtp()">
+            </div>
+          </div>
+          @if (errMsg()) {
+            <div class="err-banner"><span class="i xs" style="flex-shrink:0;margin-top:1px;">error</span>{{ errMsg() }}</div>
+          }
+          <button class="submit-btn" type="button" (click)="requestOtp()" [disabled]="busy() || !otpEmail">
+            @if (busy()) { <div class="spinner"></div> Sending OTP… }
+            @else { <span class="i sm">send</span> Send OTP to Email }
+          </button>
+        </div>
+      }
+
+      <!-- ── OTP VERIFY ── -->
+      @if (showOtpVerify()) {
+        <div class="fade-up">
+          <div class="success-banner">
+            <span class="i sm" style="display:block;margin-bottom:6px;color:#16a34a;">mark_email_read</span>
+            <strong>OTP Sent!</strong><br>
+            <span style="font-size:.82rem;color:#166534;">Check your inbox at <strong>{{ otpEmail || form.controls.email.value }}</strong></span><br>
+            <span style="font-size:.75rem;color:#4ade80;">Also check spam/junk folder</span>
+          </div>
+
+          <div class="field">
+            <div class="field-label" style="text-align:center;margin-bottom:10px;">Enter 6-digit OTP</div>
+            <input class="otp-input" [class.filled]="otp.length===6"
+              type="text" inputmode="numeric" [(ngModel)]="otp" maxlength="6"
+              placeholder="——————" (input)="onOtpInput()" autocomplete="one-time-code">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+              <span class="countdown" [class.urgent]="countdown() <= 30">
+                <span class="i xs">schedule</span>
+                @if (countdown() > 0) { Expires in {{ countdown() }}s }
+                @else { OTP expired }
+              </span>
+              @if (countdown() <= 0) {
+                <button type="button" style="background:none;border:none;cursor:pointer;font-size:.78rem;color:#186adc;font-weight:700;" (click)="resendOtp()">
+                  <span class="i xs">refresh</span> Resend
+                </button>
+              }
+            </div>
+          </div>
+
+          @if (errMsg()) {
+            <div class="err-banner"><span class="i xs" style="flex-shrink:0;margin-top:1px;">error</span>{{ errMsg() }}</div>
+          }
+
+          <button class="submit-btn" type="button" (click)="verifyOtp()" [disabled]="otp.length < 6 || busy() || countdown() <= 0">
+            @if (busy()) { <div class="spinner"></div> Verifying… }
+            @else { <span class="i sm">check_circle</span> Verify & Sign In }
+          </button>
+
+          <button type="button" (click)="backToForm()" style="width:100%;padding:10px;background:none;border:1px solid #e2e8f0;border-radius:10px;cursor:pointer;font-size:.85rem;color:#64748b;font-weight:600;">
+            ← Back
+          </button>
+        </div>
+      }
+
+      <p style="text-align:center;font-size:.85rem;color:#64748b;margin-top:16px;">
+        Don't have an account?
+        <a routerLink="/register" style="color:#186adc;font-weight:700;text-decoration:none;"> Create one free →</a>
+      </p>
+
+      <div class="trust-bar">
+        <span class="i xs">lock</span> 256-bit SSL
+        <span class="trust-sep">·</span>
+        <span class="i xs">verified_user</span> Secure Auth
+        <span class="trust-sep">·</span>
+        <span class="i xs">shield</span> Privacy Protected
+      </div>
+    </div>
+  </div>
+</div>
+  `
+})
+export class LoginComponent implements OnInit, OnDestroy {
+  private fb     = inject(FormBuilder);
+  private auth   = inject(AuthService);
+  private router = inject(Router);
+  private snack  = inject(MatSnackBar);
+
+  readonly year = new Date().getFullYear();
+
+  method: 'password' | 'otp' = 'password';
+  readonly showOtpVerify = signal(false);
+  readonly showPwd       = signal(false);
+  readonly busy          = signal(false);
+  readonly errMsg        = signal('');
+  readonly countdown     = signal(0);
+  otp = '';
+  otpEmail = '';
+  rememberMe = true;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  readonly form = this.fb.group({
+    email:    ['', [Validators.required, Validators.email]],
+    password: ['', Validators.required]
+  });
+
+  readonly features = [
+    { icon:'build_circle', title:'Expert Repairs',     sub:'Same-day service, real-time tracking' },
+    { icon:'school',       title:'Certified Training', sub:'2,000+ students trained & placed' },
+    { icon:'inventory_2',  title:'Genuine Parts',      sub:'Pan-India delivery in 3–5 days' },
+    { icon:'payments',     title:'Secure Payments',    sub:'Razorpay powered, SSL encrypted' },
+  ];
+
+  ngOnInit() {}
+  ngOnDestroy() { this.clearTimer(); }
+
+  setMethod(m: 'password' | 'otp') {
+    this.method = m;
+    this.showOtpVerify.set(false);
+    this.errMsg.set('');
+    this.otp = '';
+    this.clearTimer();
+  }
+
+  login() {
+    if (this.form.invalid) { this.form.markAllAsTouched(); return; }
+    this.errMsg.set('');
+    this.busy.set(true);
+    this.auth.login(this.form.value.email!, this.form.value.password!, this.rememberMe).subscribe({
+      next: () => void this.router.navigateByUrl('/'),
+      error: (e) => {
+        this.busy.set(false);
+        this.errMsg.set(e?.error?.message || 'Invalid email or password. Please try again.');
+      }
+    });
+  }
+
+  startOtp() {
+    const email = this.form.value.email || '';
+    if (email) { this.otpEmail = email; }
+    this.method = 'otp';
+    if (this.otpEmail) this.requestOtp();
+  }
+
+  requestOtp() {
+    if (!this.otpEmail) { this.errMsg.set('Please enter your email address.'); return; }
+    this.errMsg.set('');
+    this.busy.set(true);
+    this.auth.requestOtp(this.otpEmail).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.showOtpVerify.set(true);
+        this.startCountdown(600);
+        this.snack.open('OTP sent — check your email inbox', '', { duration: 4000 });
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.errMsg.set(e?.error?.message || 'Could not send OTP. Ensure your email is registered.');
+      }
+    });
+  }
+
+  verifyOtp() {
+    if (this.otp.length < 6) return;
+    this.errMsg.set('');
+    this.busy.set(true);
+    this.auth.verifyOtp(this.otpEmail, this.otp).subscribe({
+      next: () => void this.router.navigateByUrl('/'),
+      error: (e) => {
+        this.busy.set(false);
+        this.errMsg.set(e?.error?.message || 'Invalid OTP. Please check and try again.');
+        this.otp = '';
+      }
+    });
+  }
+
+  onOtpInput() {
+    this.otp = this.otp.replace(/\D/g, '').slice(0, 6);
+    if (this.otp.length === 6) setTimeout(() => this.verifyOtp(), 180);
+  }
+
+  resendOtp() { this.otp = ''; this.errMsg.set(''); this.requestOtp(); }
+
+  backToForm() {
+    this.showOtpVerify.set(false);
+    this.otp = '';
+    this.errMsg.set('');
+    this.clearTimer();
+  }
+
+  private startCountdown(s: number) {
+    this.clearTimer();
+    this.countdown.set(s);
+    this.timer = setInterval(() => this.countdown.update(v => { if (v <= 1) { this.clearTimer(); return 0; } return v - 1; }), 1000);
+  }
+  private clearTimer() { if (this.timer) { clearInterval(this.timer); this.timer = null; } }
+}

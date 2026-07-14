@@ -1,0 +1,38 @@
+# Production profile — activate with: --spring.profiles.active=prod
+# All secrets via environment variables only
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate   # NEVER use 'update' in production
+    show-sql: false
+
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=20000,expireAfterWrite=15m
+
+server:
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    com.durwankur.trainingcenter: INFO
+    org.hibernate.SQL: WARN
+    org.springframework.security: WARN
+  file:
+    name: ${LOG_FILE:/var/log/mobilepro/app.log}
